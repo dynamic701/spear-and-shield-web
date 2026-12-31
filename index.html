@@ -18,6 +18,7 @@ canvas { position: fixed; left: 0; top: 0; width: 100%; height: 100%; height: 10
   /* 회전이 잠긴 폰에서도 옆으로 눕혀 잡으면 되도록 게임을 돌려 그린다 */
   canvas.lay { width: 100vh; width: 100dvh; height: 100vw; left: 100vw; transform: rotate(90deg); transform-origin: 0 0 }
 }
+#ver { position: fixed; right: 12px; bottom: 8px; font-size: 13px; opacity: .6 }
 #hold { display: none }
 @media (orientation: portrait) { #hold.on { display: block } }
 #go { padding: 18px 48px; border-radius: 12px; background: #3d85f5; font-size: 28px; font-weight: bold }
@@ -30,7 +31,7 @@ body > div:not(.over) { top: 0 !important; bottom: auto !important }
 <div id="load" class="over"><div id="say">게임을 받는 중입니다</div><div id="bar"><div id="fill"></div></div></div>
 <div id="turn" class="over">폰을 가로로 돌려 주세요
 <small>안 돌아가면 화면 회전 잠금을 꺼 주세요</small></div>
-<div id="start" class="over"><div id="go">눌러서 시작</div><div id="hold">시작하면 폰을 옆으로 눕혀 잡으세요</div><small id="tip"></small></div>
+<div id="start" class="over"><div id="go">눌러서 시작</div><div id="hold">시작하면 폰을 옆으로 눕혀 잡으세요</div><small id="tip"></small><small id="ver">버전 5</small></div>
 <script>
 var canvas = document.getElementById("unity-canvas"), load = document.getElementById("load"), say = document.getElementById("say");
 function fail(text) { load.style.display = "flex"; document.getElementById("bar").style.display = "none"; say.textContent = text; }
@@ -38,15 +39,21 @@ function fail(text) { load.style.display = "flex"; document.getElementById("bar"
 // 세로인 채로 돌려 그릴 때, Unity가 읽는 터치 위치와 캔버스 크기도 돌리기 전 기준으로 바꿔 준다
 var portrait = matchMedia("(orientation: portrait) and (pointer: coarse)");
 function lying() { return canvas.className === "lay" && portrait.matches; }
-var canLay = [window.Touch, window.MouseEvent].every(function (type) {
-  return type && ["client", "page", "screen"].every(function (kind) {
-    var x = Object.getOwnPropertyDescriptor(type.prototype, kind + "X"), y = Object.getOwnPropertyDescriptor(type.prototype, kind + "Y");
-    if (!x || !y || !x.get || !y.get || !x.configurable || !y.configurable) return false;
+// 좌표가 있는 자리는 브라우저마다 다르다(사파리는 pageX를 UIEvent에 두기도 한다). 있는 것만 바꾸고, 터치 위치만 되면 눕혀 그린다
+function find(type, name) {
+  for (var o = type && type.prototype; o; o = Object.getPrototypeOf(o)) { var d = Object.getOwnPropertyDescriptor(o, name); if (d) return d; }
+}
+function turnAxes(type, kind) {
+  var x = find(type, kind + "X"), y = find(type, kind + "Y");
+  if (!x || !y || !x.get || !y.get) return false;
+  try {
     Object.defineProperty(type.prototype, kind + "X", { configurable: true, enumerable: true, get: function () { return (lying() ? y : x).get.call(this); } });
     Object.defineProperty(type.prototype, kind + "Y", { configurable: true, enumerable: true, get: function () { return lying() ? window.innerWidth - x.get.call(this) : y.get.call(this); } });
-    return true;
-  });
-});
+  } catch (e) { return false; }
+  return true;
+}
+["client", "page", "screen"].forEach(function (kind) { turnAxes(window.MouseEvent, kind); if (kind !== "client") turnAxes(window.Touch, kind); });
+var canLay = turnAxes(window.Touch, "client");
 canvas.getBoundingClientRect = function () {
   if (!lying()) return Element.prototype.getBoundingClientRect.call(canvas);
   var w = canvas.offsetWidth, h = canvas.offsetHeight;
