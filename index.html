@@ -33,7 +33,7 @@ body > div:not(.over) { top: 0 !important; bottom: auto !important }
 <div id="load" class="over"><div id="say">게임을 받는 중입니다</div><div id="bar"><div id="fill"></div></div></div>
 <div id="turn" class="over">폰을 가로로 돌려 주세요
 <small>안 돌아가면 화면 회전 잠금을 꺼 주세요</small></div>
-<div id="start" class="over"><div id="go">눌러서 시작</div><div id="hold">시작하면 폰을 옆으로 눕혀 잡으세요</div><small id="tip"></small><small id="ver">버전 6</small></div>
+<div id="start" class="over"><div id="go">눌러서 시작</div><div id="hold">시작하면 폰을 옆으로 눕혀 잡으세요</div><small id="tip"></small><small id="ver">버전 7</small></div>
 <script>
 var canvas = document.getElementById("unity-canvas"), load = document.getElementById("load"), say = document.getElementById("say");
 function fail(text) { load.style.display = "flex"; document.getElementById("bar").style.display = "none"; say.textContent = text; }
@@ -78,7 +78,7 @@ var config = {
   streamingAssetsUrl: "StreamingAssets",
   companyName: "DefaultCompany",
   productName: "창과 방패",
-  productVersion: "0.2.0",
+  productVersion: "0.3.0",
   // 요즘 폰은 화면 점이 3배라 그대로 그리면 느리다
   devicePixelRatio: Math.min(window.devicePixelRatio || 1, 2),
   showBanner: function (message, type) { if (type === "error") fail("게임을 열지 못했습니다" + help); console.log(type, message); }
