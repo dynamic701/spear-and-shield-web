@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="robots" content="noindex">
+<title>창과 방패</title>
+<style>
+html, body { margin: 0; height: 100%; overflow: hidden; overscroll-behavior: none; background: #181c26; color: #fff; font-family: system-ui, sans-serif }
+canvas { position: fixed; left: 0; top: 0; width: 100%; height: 100%; height: 100dvh; display: block; outline: none; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent }
+.over { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px; padding: 24px; text-align: center; font-size: 20px; line-height: 1.5; background: #181c26; white-space: pre-line; word-break: keep-all }
+#bar { width: min(320px, 70vw); height: 10px; border-radius: 5px; background: #333a4a; overflow: hidden }
+#fill { width: 0; height: 100%; background: #3d85f5 }
+#turn, #start { display: none; font-size: 24px }
+@media (orientation: portrait) and (pointer: coarse) {
+  #turn.on { display: flex }
+  /* 회전이 잠긴 폰에서도 옆으로 눕혀 잡으면 되도록 게임을 돌려 그린다 */
+  canvas.lay { width: 100vh; width: 100dvh; height: 100vw; left: 100vw; transform: rotate(90deg); transform-origin: 0 0 }
+}
+#sides { position: fixed; visibility: hidden; padding: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px) env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px) }
+#ver { position: fixed; right: 12px; bottom: 8px; font-size: 13px; opacity: .6 }
+#hold { display: none }
+@media (orientation: portrait) { #hold.on { display: block } }
+#go { padding: 18px 48px; border-radius: 12px; background: #3d85f5; font-size: 28px; font-weight: bold }
+/* 이름 넣는 칸. 전체 화면에서는 아래에 두면 폰 키보드에 가린다 */
+body > div:not(.over) { top: 0 !important; bottom: auto !important }
+</style>
+</head>
+<body>
+<canvas id="unity-canvas" tabindex="-1"></canvas>
+<i id="sides"></i>
+<div id="load" class="over"><div id="say">게임을 받는 중입니다</div><div id="bar"><div id="fill"></div></div></div>
+<div id="turn" class="over">폰을 가로로 돌려 주세요
+<small>안 돌아가면 화면 회전 잠금을 꺼 주세요</small></div>
+<div id="start" class="over"><div id="go">눌러서 시작</div><div id="hold">시작하면 폰을 옆으로 눕혀 잡으세요</div><small id="tip"></small><small id="ver">버전 8</small></div>
+<script>
+var canvas = document.getElementById("unity-canvas"), load = document.getElementById("load"), say = document.getElementById("say");
+function fail(text) { load.style.display = "flex"; document.getElementById("bar").style.display = "none"; say.textContent = text; }
+
+// 세로인 채로 돌려 그릴 때, Unity가 읽는 터치 위치와 캔버스 크기도 돌리기 전 기준으로 바꿔 준다
+var portrait = matchMedia("(orientation: portrait) and (pointer: coarse)");
+function lying() { return canvas.className === "lay" && portrait.matches; }
+// 좌표가 있는 자리는 브라우저마다 다르다(사파리는 pageX를 UIEvent에 두기도 한다). 있는 것만 바꾸고, 터치 위치만 되면 눕혀 그린다
+function find(type, name) {
+  for (var o = type && type.prototype; o; o = Object.getPrototypeOf(o)) { var d = Object.getOwnPropertyDescriptor(o, name); if (d) return d; }
+}
+function turnAxes(type, kind) {
+  var x = find(type, kind + "X"), y = find(type, kind + "Y");
+  if (!x || !y || !x.get || !y.get) return false;
+  try {
+    Object.defineProperty(type.prototype, kind + "X", { configurable: true, enumerable: true, get: function () { return (lying() ? y : x).get.call(this); } });
+    Object.defineProperty(type.prototype, kind + "Y", { configurable: true, enumerable: true, get: function () { return lying() ? window.innerWidth - x.get.call(this) : y.get.call(this); } });
+  } catch (e) { return false; }
+  return true;
+}
+["client", "page", "screen"].forEach(function (kind) { turnAxes(window.MouseEvent, kind); if (kind !== "client") turnAxes(window.Touch, kind); });
+var canLay = turnAxes(window.Touch, "client");
+canvas.getBoundingClientRect = function () {
+  if (!lying()) return Element.prototype.getBoundingClientRect.call(canvas);
+  var w = canvas.offsetWidth, h = canvas.offsetHeight;
+  return { x: 0, y: 0, left: 0, top: 0, right: w, bottom: h, width: w, height: h };
+};
+if (canLay) canvas.className = "lay";
+// 카메라 구멍에 가리는 폭을 게임에 알린다. 눕혀 그릴 때는 폰의 위쪽이 게임의 왼쪽이다
+window.safeSides = function () {
+  var s = getComputedStyle(document.getElementById("sides")), w = canvas.offsetWidth || 1, lay = lying();
+  return [parseFloat(lay ? s.paddingTop : s.paddingLeft) / w || 0, parseFloat(lay ? s.paddingBottom : s.paddingRight) / w || 0];
+};
+
+// 카카오톡 같은 앱 안의 브라우저는 느리거나 막힐 수 있어, 멈췄을 때 할 일을 함께 알린다
+var help = "\n사파리나 크롬에서 이 주소를 다시 열어 주세요";
+var config = {
+  arguments: [],
+  dataUrl: "Build/Web.data.unityweb",
+  frameworkUrl: "Build/Web.framework.js.unityweb",
+  codeUrl: "Build/Web.wasm.unityweb",
+  streamingAssetsUrl: "StreamingAssets",
+  companyName: "DefaultCompany",
+  productName: "창과 방패",
+  productVersion: "0.3.1",
+  // 요즘 폰은 화면 점이 3배라 그대로 그리면 느리다
+  devicePixelRatio: Math.min(window.devicePixelRatio || 1, 2),
+  showBanner: function (message, type) { if (type === "error") fail("게임을 열지 못했습니다" + help); console.log(type, message); }
+};
+
+var script = document.createElement("script");
+script.src = "Build/Web.loader.js";
+script.onerror = function () { fail("게임을 받지 못했습니다. 인터넷 연결을 확인하고 새로 고쳐 주세요"); };
+script.onload = function () {
+  createUnityInstance(canvas, config, function (p) { document.getElementById("fill").style.width = Math.round(p * 100) + "%"; })
+    .then(function () { load.style.display = "none"; ready(); })
+    .catch(function (e) { console.error(e); fail("게임을 열지 못했습니다" + help); });
+};
+document.body.appendChild(script);
+
+// 싸우는 동안 화면이 꺼지지 않게 한다. 다른 앱에 갔다 오면 풀리므로 다시 건다
+var lock = null;
+function awake() {
+  if (!navigator.wakeLock || document.visibilityState !== "visible" || (lock && !lock.released)) return;
+  navigator.wakeLock.request("screen").then(function (l) { lock = l; }, function () {});
+}
+document.addEventListener("visibilitychange", awake);
+
+// 폰에서는 주소창을 없애려고 전체 화면으로 연다. 브라우저가 사람이 누른 순간에만 허락하므로 시작 버튼을 둔다
+var root = document.documentElement, phone = matchMedia("(pointer: coarse)").matches;
+var canFill = phone && !!root.requestFullscreen && document.fullscreenEnabled;
+var standalone = navigator.standalone || matchMedia("(display-mode: standalone)").matches;
+var start = document.getElementById("start"), started = false;
+function fill() {
+  if (!canFill || document.fullscreenElement) return;
+  root.requestFullscreen({ navigationUI: "hide" }).then(function () {
+    if (screen.orientation && screen.orientation.lock) return screen.orientation.lock("landscape");
+  }).catch(function () {}); // 안 되는 폰은 주소창이 있는 채로 한다
+}
+function play() { started = true; start.style.display = "none"; if (!canLay) document.getElementById("turn").className = "over on"; canvas.focus(); }
+function ready() {
+  if (!phone) return play();
+  if (canLay) document.getElementById("hold").className = "on";
+  // 아이폰 사파리는 페이지가 전체 화면을 켤 수 없는 경우가 많다
+  if (!canFill && !standalone && /iPhone|iPod/.test(navigator.userAgent))
+    document.getElementById("tip").textContent = "주소창을 없애려면 사파리의 공유 버튼에서\n'홈 화면에 추가'를 누르고 그 아이콘으로 여세요";
+  start.style.display = "flex";
+}
+start.addEventListener("click", function () { fill(); awake(); play(); });
+document.addEventListener("pointerup", function () {
+  awake();
+  // 뒤로 가기나 다른 앱 때문에 풀렸으면 다시 켠다. 이름을 넣는 중에 켜면 키보드가 닫히므로 그때는 두고 본다
+  if (started) setTimeout(function () { if (!document.querySelector("input")) fill(); }, 300);
+});
+document.addEventListener("contextmenu", function (e) { e.preventDefault(); });
+document.addEventListener("gesturestart", function (e) { e.preventDefault(); });
+</script>
+</body>
+</html>
