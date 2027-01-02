@@ -20,6 +20,7 @@ canvas { position: fixed; left: 0; top: 0; width: 100%; height: 100%; height: 10
 }
 #sides { position: fixed; visibility: hidden; padding: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px) env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px) }
 #ver { position: fixed; right: 12px; bottom: 8px; font-size: 13px; opacity: .6 }
+#quiet { display: none; position: fixed; left: 50%; bottom: 1vh; transform: translateX(-50%); padding: .5vh 2vw; border-radius: 1vh; background: rgba(0, 0, 0, .75); font-size: 3vh; line-height: 1.25; white-space: nowrap; pointer-events: none }
 #hold { display: none }
 @media (orientation: portrait) { #hold.on { display: block } }
 #go { padding: 18px 48px; border-radius: 12px; background: #3d85f5; font-size: 28px; font-weight: bold }
@@ -33,7 +34,8 @@ body > div:not(.over) { top: 0 !important; bottom: auto !important }
 <div id="load" class="over"><div id="say">게임을 받는 중입니다</div><div id="bar"><div id="fill"></div></div></div>
 <div id="turn" class="over">폰을 가로로 돌려 주세요
 <small>안 돌아가면 화면 회전 잠금을 꺼 주세요</small></div>
-<div id="start" class="over"><div id="go">눌러서 시작</div><div id="hold">시작하면 폰을 옆으로 눕혀 잡으세요</div><small id="tip"></small><small id="ver">버전 14</small></div>
+<div id="start" class="over"><div id="go">눌러서 시작</div><div id="hold">시작하면 폰을 옆으로 눕혀 잡으세요</div><small id="tip"></small><small id="ver">버전 15</small></div>
+<span id="quiet">화면을 한 번 누르면 소리가 납니다</span>
 <script>
 var canvas = document.getElementById("unity-canvas"), load = document.getElementById("load"), say = document.getElementById("say");
 function fail(text) { load.style.display = "flex"; document.getElementById("bar").style.display = "none"; say.textContent = text; }
@@ -68,6 +70,13 @@ window.safeSides = function () {
   return [parseFloat(lay ? s.paddingTop : s.paddingLeft) / w || 0, parseFloat(lay ? s.paddingBottom : s.paddingRight) / w || 0];
 };
 
+// TV가 다른 페이지로 갔다 오면 브라우저가 옛 페이지를 접속한 채로 재워 두기도 한다. 그러면 떠난 TV가 방장으로 남으므로, 떠날 때 끊고 돌아오면 새로 연다
+var sockets = [];
+if (window.WebSocket) window.WebSocket = class extends window.WebSocket { constructor() { super(...arguments); sockets.push(this); } };
+function isTv() { try { return sessionStorage.getItem("tv " + location.pathname) !== null; } catch (e) { return false; } }
+window.addEventListener("pagehide", function () { if (isTv()) sockets.forEach(function (s) { s.close(); }); });
+window.addEventListener("pageshow", function (e) { if (e.persisted && isTv()) location.reload(); });
+
 // 카카오톡 같은 앱 안의 브라우저는 느리거나 막힐 수 있어, 멈췄을 때 할 일을 함께 알린다
 var help = "\n사파리나 크롬에서 이 주소를 다시 열어 주세요";
 var config = {
@@ -78,7 +87,7 @@ var config = {
   streamingAssetsUrl: "StreamingAssets",
   companyName: "DefaultCompany",
   productName: "창과 방패",
-  productVersion: "0.3.7",
+  productVersion: "0.3.8",
   // 요즘 폰은 화면 점이 3배라 그대로 그리면 느리다
   devicePixelRatio: Math.min(window.devicePixelRatio || 1, 2),
   showBanner: function (message, type) { if (type === "error") fail("게임을 열지 못했습니다" + help); console.log(type, message); }
@@ -113,16 +122,23 @@ function fill() {
     if (screen.orientation && screen.orientation.lock) return screen.orientation.lock("landscape");
   }).catch(function () {}); // 안 되는 폰은 주소창이 있는 채로 한다
 }
-function play() { started = true; start.style.display = "none"; if (!canLay) document.getElementById("turn").className = "over on"; canvas.focus(); }
+function play() { started = true; start.style.display = "none"; if (!canLay) document.getElementById("turn").className = "over on"; canvas.focus(); awake(); }
+// 새로고침으로 돌아온 TV는 아무도 누르지 않아서 브라우저가 소리를 막기도 한다. 정말 막혔는지 소리 장치를 하나 만들어 보고 알린다
+function askSound() {
+  if (!isTv() || !window.AudioContext) return;
+  var probe = new AudioContext(), note = document.getElementById("quiet"), timer = setTimeout(function () { if (probe.state !== "running") note.style.display = "block"; }, 1500);
+  function heard() { clearTimeout(timer); note.style.display = "none"; probe.close(); ["pointerdown", "keydown"].forEach(function (n) { document.removeEventListener(n, heard, true); }); }
+  ["pointerdown", "keydown"].forEach(function (n) { document.addEventListener(n, heard, true); });
+}
 function ready() {
-  if (!phone) return play();
+  if (!phone) { askSound(); return play(); }
   if (canLay) document.getElementById("hold").className = "on";
   // 아이폰 사파리는 페이지가 전체 화면을 켤 수 없는 경우가 많다
   if (!canFill && !standalone && /iPhone|iPod/.test(navigator.userAgent))
     document.getElementById("tip").textContent = "주소창을 없애려면 사파리의 공유 버튼에서\n'홈 화면에 추가'를 누르고 그 아이콘으로 여세요";
   start.style.display = "flex";
 }
-start.addEventListener("click", function () { fill(); awake(); play(); });
+start.addEventListener("click", function () { fill(); play(); });
 document.addEventListener("pointerup", function () {
   awake();
   // 뒤로 가기나 다른 앱 때문에 풀렸으면 다시 켠다. 이름을 넣는 중에 켜면 키보드가 닫히므로 그때는 두고 본다
